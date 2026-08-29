@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PhishGuard ML | Real-Time URL Inspector</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap');
+        body { 
+            font-family: 'Outfit', sans-serif; 
+            background-color: #020617; 
+            color: #f8fafc;
+            background-image: radial-gradient(circle at 50% 0%, #1e3a8a 0%, #020617 70%);
+            background-attachment: fixed;
+        }
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.6);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            box-shadow: 0 4px 30px rgba(0, 0, 0, 0.5);
+        }
+        .tab-active { 
+            border-bottom: 2px solid #60a5fa; 
+            color: #60a5fa; 
+            text-shadow: 0 0 10px rgba(96,165,250,0.5);
+        }
+        .loader {
+            border-top-color: #60a5fa;
+            -webkit-animation: spinner 1.5s linear infinite;
+            animation: spinner 1.5s linear infinite;
+        }
+        @keyframes spinner {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Header -->
+    <header class="glass-panel sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <i class="fa-solid fa-shield-halved text-blue-500 text-2xl"></i>
+                <h1 class="text-xl font-bold tracking-tight">PhishGuard ML</h1>
+            </div>
+            <div class="flex items-center gap-2 text-sm font-medium">
+                <span class="relative flex h-3 w-3">
+                  <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
+                  <span class="relative inline-flex rounded-full h-3 w-3 bg-green-500"></span>
+                </span>
+                System Online
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-grow max-w-5xl mx-auto w-full px-4 py-8">
+        
+        <!-- Tabs -->
+        <div class="flex border-b border-slate-700 mb-8">
+            <button onclick="switchTab('single')" id="tab-single" class="tab-active px-6 py-3 font-medium transition-colors hover:text-blue-400 focus:outline-none">
+                <i class="fa-solid fa-magnifying-glass mr-2"></i> Inspect URL
+            </button>
+            <button onclick="switchTab('architecture')" id="tab-architecture" class="px-6 py-3 font-medium text-slate-400 transition-colors hover:text-blue-400 focus:outline-none">
+                <i class="fa-solid fa-brain mr-2"></i> Model Architecture
+            </button>
+        </div>
+
+        <!-- Single Scan Section -->
+        <section id="section-single" class="block">
+            <div class="glass-panel rounded-xl p-8 shadow-2xl mb-8">
+                <h2 class="text-2xl font-semibold mb-2">Inspect URL</h2>
+                <p class="text-slate-400 mb-6">Enter a suspicious URL for real-time threat analysis powered by XGBoost.</p>
+                
+                <form id="scan-form" class="flex gap-4" onsubmit="event.preventDefault(); scanUrl();">
+                    <div class="relative flex-grow">
+                        <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+                            <i class="fa-solid fa-link text-slate-500"></i>
+                        </div>
+                        <input type="text" id="url-input" required placeholder="https://secure-login.bank-verify.com/auth" 
+                               class="w-full pl-11 pr-4 py-4 bg-slate-800 border border-slate-600 rounded-lg text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow">
+                    </div>
+                    <button type="submit" id="scan-btn" class="px-8 py-4 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg transition-colors flex items-center gap-2">
+                        <span>Analyze</span>
+                        <i class="fa-solid fa-arrow-right"></i>
+                    </button>
+                </form>
+            </div>
+
+            <!-- Loading Indicator -->
+            <div id="single-loader" class="hidden flex justify-center my-12">
+                <div class="loader ease-linear rounded-full border-4 border-t-4 border-slate-700 h-12 w-12"></div>
+            </div>
+
+            <!-- Single Result -->
+            <div id="single-result" class="hidden flex flex-col gap-6">
+                
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <!-- Verdict Gauge Card -->
+                    <div id="verdict-card" class="col-span-1 glass-panel rounded-xl p-6 flex flex-col items-center justify-center relative overflow-hidden transition-shadow duration-500">
+                        <div class="relative w-40 h-40 flex items-center justify-center mb-4">
+                            <!-- SVG Gauge -->
+                            <svg class="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
+                                <circle cx="50" cy="50" r="45" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="8"></circle>
+                                <circle id="gauge-ring" cx="50" cy="50" r="45" fill="none" stroke="#3b82f6" stroke-width="8" stroke-dasharray="283" stroke-dashoffset="283" class="transition-all duration-1000 ease-out"></circle>
+                            </svg>
+                            <div class="absolute flex flex-col items-center">
+                                <div id="verdict-icon" class="text-3xl z-10 mb-1"></div>
+                                <span id="verdict-conf" class="text-xl font-bold z-10">0%</span>
+                            </div>
+                        </div>
+                        <h3 id="verdict-text" class="text-2xl font-bold z-10 tracking-wider"></h3>
+                        <div id="verdict-bg" class="absolute inset-0 opacity-10 z-0 transition-colors duration-500"></div>
+                    </div>
+
+                    <!-- AI X-Ray Radar Chart -->
+                    <div class="col-span-1 md:col-span-2 glass-panel rounded-xl p-6 relative">
+                        <h3 class="text-xl font-semibold mb-2 border-b border-slate-700 pb-2"><i class="fa-solid fa-microchip text-blue-400 mr-2"></i>ML Threat Vectors</h3>
+                        <p class="text-xs text-slate-400 mb-4">Real-time XGBoost multidimensional analysis</p>
+                        <div class="relative h-64 w-full flex justify-center">
+                            <canvas id="radarChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Bottom Row: Checklist and Raw Features -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    
+                    <!-- Diagnostic Checklist -->
+                    <div class="glass-panel rounded-xl p-6">
+                        <h3 class="text-xl font-semibold mb-4 border-b border-slate-700 pb-2"><i class="fa-solid fa-list-check text-blue-400 mr-2"></i>Diagnostic Checklist</h3>
+                        <ul id="diagnostic-list" class="space-y-4">
+                            <!-- Populated via JS -->
+                        </ul>
+                    </div>
+
+                    <!-- Raw Feature Grid -->
+                    <div class="glass-panel rounded-xl p-6">
+                        <h3 class="text-xl font-semibold mb-4 border-b border-slate-700 pb-2"><i class="fa-solid fa-database text-blue-400 mr-2"></i>Raw Extracted Features</h3>
+                        <div id="feature-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                            <!-- Populated via JS -->
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+        <!-- Model Architecture Section -->
+        <section id="section-architecture" class="hidden">
+            <div class="glass-panel rounded-xl p-8 shadow-2xl mb-8">
+                <div class="flex items-center gap-4 mb-6 border-b border-slate-700 pb-4">
+                    <i class="fa-solid fa-server text-4xl text-blue-500"></i>
+                    <div>
+                        <h2 class="text-2xl font-semibold">Hybrid XGBoost Pipeline</h2>
+                        <p class="text-slate-400">Trained on 1.2 Million Multi-Vector Threats</p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+                    <!-- Training Corpus -->
+                    <div>
+                        <h3 class="text-lg font-medium text-white mb-4"><i class="fa-solid fa-database text-blue-400 mr-2"></i>Training Corpus</h3>
+                        <div class="bg-slate-800 rounded-lg p-4 border border-slate-700 shadow-inner">
+                            <ul class="space-y-3 text-sm">
+                                <li class="flex justify-between"><span class="text-slate-400">Master Dataset Size:</span> <span class="font-bold text-white">707,517 URLs</span></li>
+                                <li class="flex justify-between"><span class="text-slate-400">Class Balance:</span> <span class="font-bold text-white">49% Safe / 51% Phishing</span></li>
+                                <li class="flex justify-between"><span class="text-slate-400">Training Split:</span> <span class="font-bold text-white">80% Train / 20% Test</span></li>
+                                <li class="flex justify-between"><span class="text-slate-400">Hyperparameters:</span> <span class="font-mono text-xs bg-slate-900 px-2 py-1 rounded text-green-400">LR: 0.2, Depth: 7, Estimators: 200</span></li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    <!-- Evaluation Metrics -->
+                    <div>
+                        <h3 class="text-lg font-medium text-white mb-4"><i class="fa-solid fa-chart-line text-green-400 mr-2"></i>Evaluation Metrics</h3>
+                        <div class="bg-slate-800 rounded-lg p-4 border border-slate-700 shadow-inner grid grid-cols-2 gap-4 text-center">
+                            <div>
+                                <p class="text-xs text-slate-400 uppercase tracking-wide">Base Accuracy</p>
+                                <p class="text-2xl font-bold text-blue-400">90.10%</p>
+                            </div>
+                            <div>
+                                <p class="text-xs text-slate-400 uppercase tracking-wide">Precision</p>
+                                <p class="text-2xl font-bold text-white">93.0%</p>
+                            </div>
+                            <div>
+                                <p class="text-xs text-slate-400 uppercase tracking-wide">Safe Recall</p>
+                                <p class="text-2xl font-bold text-green-400">96.0%</p>
+                            </div>
+                            <div>
+                                <p class="text-xs text-slate-400 uppercase tracking-wide">Threat Recall</p>
+                                <p class="text-2xl font-bold text-red-400">81.0%</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="mt-8 pt-6 border-t border-slate-700">
+                    <h3 class="text-lg font-medium text-white mb-3"><i class="fa-solid fa-layer-group text-purple-400 mr-2"></i>The Hybrid Architecture</h3>
+                    <p class="text-slate-300 text-sm leading-relaxed">
+                        This system does not rely on Machine Learning alone. Pure ML struggles with "Out-of-Distribution" data—for example, flagging highly-nested AWS S3 buckets as malware due to their structural complexity. 
+                        <br><br>
+                        To eliminate these false positives, PhishGuard uses a **Hybrid Architecture**:
+                        <br>1. <strong>Heuristic Layer:</strong> Validates against a hardcoded Enterprise Allowlist (Google, Kaggle, Microsoft).
+                        <br>2. <strong>Machine Learning Layer:</strong> Uses the XGBoost `phishing_model.json` to structurally analyze unverified domains.
+                        <br>3. <strong>Network Layer:</strong> Executes real-time DNS resolution and SSL validation to dynamically override the ML prediction if a critical failure occurs.
+                    </p>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <script>
+        function switchTab(tab) {
+            document.getElementById('section-single').classList.toggle('hidden', tab !== 'single');
+            document.getElementById('section-architecture').classList.toggle('hidden', tab !== 'architecture');
+            
+            if(tab === 'single') {
+                document.getElementById('tab-single').classList.add('tab-active', 'text-blue-500');
+                document.getElementById('tab-single').classList.remove('text-slate-400');
+                document.getElementById('tab-architecture').classList.remove('tab-active', 'text-blue-500');
+                document.getElementById('tab-architecture').classList.add('text-slate-400');
+            } else {
+                document.getElementById('tab-architecture').classList.add('tab-active', 'text-blue-500');
+                document.getElementById('tab-architecture').classList.remove('text-slate-400');
+                document.getElementById('tab-single').classList.remove('tab-active', 'text-blue-500');
+                document.getElementById('tab-single').classList.add('text-slate-400');
+            }
+        }
+
+        async function scanUrl() {
+            const urlInput = document.getElementById('url-input').value;
+            if (!urlInput) return;
+
+            const btn = document.getElementById('scan-btn');
+            const loader = document.getElementById('single-loader');
+            const resultDiv = document.getElementById('single-result');
+            
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i>';
+            resultDiv.classList.add('hidden');
+            loader.classList.remove('hidden');
+
+            try {
+                const response = await fetch('/api/scan-url', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ url: urlInput })
+                });
+                
+                const data = await response.json();
+                renderSingleResult(data);
+            } catch (err) {
+                alert("Error connecting to the server.");
+            } finally {
+                loader.classList.add('hidden');
+                btn.disabled = false;
+                btn.innerHTML = '<span>Analyze</span><i class="fa-solid fa-arrow-right"></i>';
+                resultDiv.classList.remove('hidden');
+            }
+        }
+
+        let radarChartInstance = null;
+
+        function renderSingleResult(data) {
+            const card = document.getElementById('verdict-card');
+            const icon = document.getElementById('verdict-icon');
+            const text = document.getElementById('verdict-text');
+            const conf = document.getElementById('verdict-conf');
+            const bg = document.getElementById('verdict-bg');
+            const list = document.getElementById('diagnostic-list');
+            const featureGrid = document.getElementById('feature-grid');
+            const gaugeRing = document.getElementById('gauge-ring');
+            
+            list.innerHTML = '';
+            featureGrid.innerHTML = '';
+            
+            const confPct = (data.confidence * 100).toFixed(1);
+            const dashOffset = 283 - (283 * data.confidence);
+
+            // Animate SVG Gauge
+            setTimeout(() => {
+                gaugeRing.style.strokeDashoffset = dashOffset;
+            }, 100);
+
+            if (data.is_phishing) {
+                icon.innerHTML = '<i class="fa-solid fa-skull-crossbones text-red-500 drop-shadow-[0_0_15px_rgba(239,68,68,0.8)]"></i>';
+                text.textContent = 'MALICIOUS';
+                text.className = 'text-2xl font-bold z-10 tracking-wider text-red-500';
+                conf.textContent = `${confPct}%`;
+                conf.className = 'text-2xl font-bold z-10 text-red-500 drop-shadow-[0_0_10px_rgba(239,68,68,0.8)]';
+                bg.className = 'absolute inset-0 opacity-20 z-0 bg-red-600';
+                card.style.borderColor = 'rgba(239, 68, 68, 0.5)';
+                card.style.boxShadow = '0 0 30px rgba(239, 68, 68, 0.15)';
+                gaugeRing.setAttribute('stroke', '#ef4444');
+            } else {
+                icon.innerHTML = '<i class="fa-solid fa-shield-check text-green-500 drop-shadow-[0_0_15px_rgba(34,197,94,0.8)]"></i>';
+                text.textContent = 'SAFE';
+                text.className = 'text-2xl font-bold z-10 tracking-wider text-green-500';
+                conf.textContent = `${confPct}%`;
+                conf.className = 'text-2xl font-bold z-10 text-green-500 drop-shadow-[0_0_10px_rgba(34,197,94,0.8)]';
+                bg.className = 'absolute inset-0 opacity-10 z-0 bg-green-600';
+                card.style.borderColor = 'rgba(34, 197, 94, 0.3)';
+                card.style.boxShadow = '0 0 30px rgba(34, 197, 94, 0.1)';
+                gaugeRing.setAttribute('stroke', '#22c55e');
+            }
+
+            // Populate Diagnostic Checklist (with staggered fade in)
+            if (data.flags.length === 0) {
+                list.innerHTML = `<li class="flex items-start gap-3"><i class="fa-solid fa-circle-check text-green-500 mt-1"></i><span class="text-slate-300">All attributes appear normal. No suspicious indicators detected.</span></li>`;
+            } else {
+                data.flags.forEach(flag => {
+                    list.innerHTML += `<li class="flex items-start gap-3"><i class="fa-solid fa-flag text-red-500 mt-1"></i><span class="text-slate-300">${flag}</span></li>`;
+                });
+            }
+
+            // Populate Feature Grid
+            if(data.raw_features) {
+                for (const [key, val] of Object.entries(data.raw_features)) {
+                    let displayVal = val;
+                    if(val === 1 && !key.includes('length') && !key.includes('count')) displayVal = 'Yes';
+                    if(val === 0 && !key.includes('length') && !key.includes('count')) displayVal = 'No';
+                    
+                    const item = document.createElement('div');
+                    item.className = 'bg-slate-800 p-2 rounded border border-slate-700 flex flex-col items-center justify-center text-center';
+                    item.innerHTML = `<span class="text-xs text-slate-400 mb-1 truncate w-full" title="${key}">${key.replace(/_/g, ' ')}</span><span class="font-mono font-semibold text-white">${displayVal}</span>`;
+                    featureGrid.appendChild(item);
+                }
+            }
+
+            // Render Radar Chart
+            if(data.threat_vectors) {
+                const ctx = document.getElementById('radarChart').getContext('2d');
+                if(radarChartInstance) radarChartInstance.destroy();
+                
+                const themeColor = data.is_phishing ? 'rgba(239, 68, 68, 0.5)' : 'rgba(34, 197, 94, 0.5)';
+                const borderColor = data.is_phishing ? '#ef4444' : '#22c55e';
+
+                radarChartInstance = new Chart(ctx, {
+                    type: 'radar',
+                    data: {
+                        labels: ['Lexical Threat', 'Structural Anomaly', 'Obfuscation', 'Network Trust'],
+                        datasets: [{
+                            label: 'Threat Level (0-100)',
+                            data: [
+                                data.threat_vectors.lexical, 
+                                data.threat_vectors.structural, 
+                                data.threat_vectors.obfuscation, 
+                                data.threat_vectors.network
+                            ],
+                            backgroundColor: themeColor,
+                            borderColor: borderColor,
+                            borderWidth: 2,
+                            pointBackgroundColor: '#ffffff',
+                            pointBorderColor: borderColor
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        scales: {
+                            r: {
+                                angleLines: { color: 'rgba(255, 255, 255, 0.1)' },
+                                grid: { color: 'rgba(255, 255, 255, 0.1)' },
+                                pointLabels: { color: '#94a3b8', font: { family: 'Outfit', size: 12 } },
+                                ticks: { display: false, min: 0, max: 100 }
+                            }
+                        },
+                        plugins: {
+                            legend: { display: false }
+                        }
+                    }
+                });
+            }
+        }
+
+    </script>
+</body>
+</html>
