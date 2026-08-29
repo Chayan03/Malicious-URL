@@ -30,14 +30,3 @@ Navigate to `http://localhost:8000` to view the interactive dashboard.
 
 *(Optional) Retrain the Model: If you have the raw CSV datasets locally, you can run `python train.py` to regenerate the model.*
 
----
-
-## ☁️ 1-Click Deployment Guide
-
-This application is designed for zero-config deployment to platforms like **Render**, **Railway**, or **Heroku**.
-
-1. Connect your GitHub repository to your hosting provider.
-2. Configure the deployment settings:
-   - **Build Command**: `pip install -r requirements.txt`
-   - **Start Command**: `uvicorn main:app --host 0.0.0.0 --port $PORT`
-3. Deploy! The provider will automatically serve the FastAPI backend and the Chart.js frontend.
